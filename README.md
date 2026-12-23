@@ -131,4 +131,4 @@ option is free:
 
 ## License
 
-MIT (to be confirmed before publishing).
+[MIT](LICENSE) © 2026 Sarvesh Sahasrabudhe
