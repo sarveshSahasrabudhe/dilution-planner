@@ -1,0 +1,129 @@
+:root {
+  --bg: #0f1420;
+  --panel: #171e2e;
+  --panel-border: #26304a;
+  --text: #e8ecf4;
+  --muted: #94a0b8;
+  --accent: #4f8cff;
+  --accent-soft: rgba(79, 140, 255, 0.16);
+  --target: #ffb454;
+  --radius: 12px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+.page { max-width: 1080px; margin: 0 auto; padding: 40px 20px 56px; }
+
+header h1 { margin: 0 0 8px; font-size: 2.2rem; letter-spacing: -0.02em; }
+.subtitle { margin: 0 0 6px; color: var(--muted); font-size: 1.05rem; max-width: 720px; }
+.sample-note { margin: 0 0 28px; color: var(--target); font-size: 0.9rem; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.card-label { color: var(--muted); font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.card strong { font-size: 1.55rem; letter-spacing: -0.01em; }
+.card-sub { color: var(--muted); font-size: 0.88rem; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  padding: 20px;
+  margin-bottom: 14px;
+}
+.panel h2 { margin: 0 0 14px; font-size: 1.05rem; }
+.panel h2.subhead { margin-top: 24px; }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+.chart { width: 100%; height: auto; display: block; }
+.chart-grid { stroke: var(--panel-border); stroke-width: 1; }
+.chart-label { fill: var(--muted); font-size: 12px; }
+.chart-line { stroke: var(--accent); stroke-width: 2.5; }
+.chart-area { fill: var(--accent-soft); }
+.chart-target { stroke: var(--target); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart-target-label { fill: var(--target); font-size: 12px; }
+.chart-dot { fill: var(--accent); }
+.chart-empty { color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--panel-border); }
+td { padding: 6px 8px; border-bottom: 1px solid rgba(38, 48, 74, 0.5); }
+.row-concentrated td { background: rgba(255, 180, 84, 0.07); }
+.row-current td { font-weight: 600; }
+
+input[type="number"], .name-input {
+  background: #0d1220;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 6px 8px;
+  width: 100%;
+  font: inherit;
+  font-size: 0.92rem;
+}
+input[type="number"] { max-width: 110px; }
+input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+.slider-row { display: block; margin-bottom: 16px; }
+.slider-row span { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.92rem; }
+.slider-row input[type="number"] { max-width: 110px; }
+
+button.add {
+  margin-top: 12px;
+  background: transparent;
+  border: 1px solid var(--panel-border);
+  color: var(--accent);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+button.add:hover { border-color: var(--accent); }
+button.remove {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+button.remove:disabled { opacity: 0.3; cursor: default; }
+
+.milestones { list-style: none; margin: 0; padding: 0; }
+.milestones li {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(38, 48, 74, 0.5);
+  font-size: 0.92rem;
+}
+.milestones li span:first-child { font-weight: 600; }
+.milestones li span:last-child { color: var(--muted); }
+
+.deadline-answer { font-size: 1.02rem; margin: 8px 0 0; }
+
+footer { color: var(--muted); font-size: 0.85rem; margin-top: 28px; }
