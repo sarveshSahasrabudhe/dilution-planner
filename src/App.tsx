@@ -1,13 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import WeightChart from './components/WeightChart';
 import {
+  clampTradingDaysPerYear,
+  MAX_TRADING_DAYS_PER_YEAR,
   milestones,
+  MIN_TRADING_DAYS_PER_YEAR,
   requiredDailyToHitByDate,
+  sanitizeHolding,
   simulate,
   tradingDayToDate,
   type Holding,
   type SimulationInput,
 } from './lib/engine';
+import { fmtDate, fmtMoney, fmtMoneyExact, fmtMonths, fmtPct } from './lib/format';
 
 /** Fictional sample portfolio — invented names and amounts, for demo only. */
 const SAMPLE: Holding[] = [
@@ -18,13 +23,54 @@ const SAMPLE: Holding[] = [
   { id: 'bond', name: 'Bond ETF (sample)', value: 1200, daily: 3 },
 ];
 
-const fmtMoney = (n: number) =>
-  n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-const fmtPct = (f: number, digits = 1) => `${(f * 100).toFixed(digits)}%`;
-const fmtDate = (d: Date) =>
-  d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-
 let nextId = 100;
+
+interface NumberFieldProps {
+  /** Sanitized value used in calculations (already clamped by the parent). */
+  value: number;
+  /** Called with the raw parsed number; empty/invalid input commits 0. */
+  onCommit: (n: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  ariaLabel: string;
+}
+
+/**
+ * Number input that can actually be cleared while typing (QE m1): the
+ * draft text is local state, so "" or "28." stay in the field instead of
+ * snapping to 0/252. Calculations use the committed (parent-clamped)
+ * value — empty counts as 0 — and on blur the field re-syncs to that
+ * clamped value, so negatives and out-of-range entries visibly correct
+ * themselves instead of disagreeing with the totals (QE M2/M3).
+ */
+function NumberField({ value, onCommit, min, max, step, ariaLabel }: NumberFieldProps) {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value));
+  }, [value, focused]);
+
+  return (
+    <input
+      type="number"
+      inputMode="decimal"
+      min={min}
+      max={max}
+      step={step}
+      value={draft}
+      aria-label={ariaLabel}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const parsed = Number.parseFloat(e.target.value);
+        onCommit(Number.isFinite(parsed) ? parsed : 0);
+      }}
+    />
+  );
+}
 
 export default function App() {
   const [holdings, setHoldings] = useState<Holding[]>(SAMPLE);
@@ -32,8 +78,11 @@ export default function App() {
   const [targetPct, setTargetPct] = useState(10);
   const [concGrowthPct, setConcGrowthPct] = useState(8);
   const [restGrowthPct, setRestGrowthPct] = useState(8);
-  const [tradingDays, setTradingDays] = useState(252);
+  // Raw as typed; every calculation/display uses the clamped basis below.
+  const [tradingDaysRaw, setTradingDaysRaw] = useState(252);
   const [deadlineMonths, setDeadlineMonths] = useState(12);
+
+  const tradingDays = clampTradingDaysPerYear(tradingDaysRaw);
 
   const input: SimulationInput = useMemo(
     () => ({
@@ -50,6 +99,8 @@ export default function App() {
   );
 
   const result = useMemo(() => simulate(input), [input]);
+  // Holdings state is sanitized on every edit, so totals/weights/cards
+  // always agree with the engine (which sanitizes again defensively).
   const totalValue = holdings.reduce((s, h) => s + h.value, 0);
   const totalDaily = holdings.reduce((s, h) => s + h.daily, 0);
   const concentrated = holdings.find((h) => h.id === concentratedId);
@@ -76,7 +127,9 @@ export default function App() {
   );
 
   const updateHolding = (id: string, patch: Partial<Holding>) =>
-    setHoldings((hs) => hs.map((h) => (h.id === id ? { ...h, ...patch } : h)));
+    setHoldings((hs) =>
+      hs.map((h) => (h.id === id ? sanitizeHolding({ ...h, ...patch }) : h)),
+    );
 
   const addHolding = () =>
     setHoldings((hs) => [...hs, { id: `h${nextId++}`, name: 'New holding', value: 1000, daily: 0 }]);
@@ -87,7 +140,9 @@ export default function App() {
   };
 
   const targetDate =
-    result.daysToTarget !== null ? tradingDayToDate(new Date(), result.daysToTarget) : null;
+    result.daysToTarget !== null
+      ? tradingDayToDate(new Date(), result.daysToTarget, tradingDays)
+      : null;
 
   return (
     <div className="page">
@@ -130,7 +185,7 @@ export default function App() {
         <div className="card">
           <span className="card-label">Target date</span>
           <strong>{targetDate ? fmtDate(targetDate) : '—'}</strong>
-          <span className="card-sub">at {fmtMoney(totalDaily)}/day of recurrings</span>
+          <span className="card-sub">at {fmtMoneyExact(totalDaily)}/day of recurrings</span>
         </div>
         <div className="card">
           <span className="card-label">New money added by then</span>
@@ -147,68 +202,79 @@ export default function App() {
       <div className="grid">
         <section className="panel">
           <h2>Holdings</h2>
-          <table className="holdings">
-            <thead>
-              <tr>
-                <th>Concentrated</th>
-                <th>Name</th>
-                <th>Value ($)</th>
-                <th>Recurring ($/day)</th>
-                <th>Weight</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {holdings.map((h) => (
-                <tr key={h.id} className={h.id === concentratedId ? 'row-concentrated' : ''}>
-                  <td>
-                    <input
-                      type="radio"
-                      name="concentrated"
-                      checked={h.id === concentratedId}
-                      onChange={() => setConcentratedId(h.id)}
-                      aria-label={`Mark ${h.name} as concentrated`}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      className="name-input"
-                      value={h.name}
-                      onChange={(e) => updateHolding(h.id, { name: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="number"
-                      min={0}
-                      value={h.value}
-                      onChange={(e) => updateHolding(h.id, { value: Number(e.target.value) || 0 })}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      type="number"
-                      min={0}
-                      step={0.5}
-                      value={h.daily}
-                      onChange={(e) => updateHolding(h.id, { daily: Number(e.target.value) || 0 })}
-                    />
-                  </td>
-                  <td>{totalValue > 0 ? fmtPct(h.value / totalValue) : '—'}</td>
-                  <td>
-                    <button
-                      className="remove"
-                      onClick={() => removeHolding(h.id)}
-                      disabled={h.id === concentratedId || holdings.length <= 2}
-                      aria-label={`Remove ${h.name}`}
-                    >
-                      ×
-                    </button>
-                  </td>
+          <div className="table-wrap">
+            <table className="holdings">
+              <thead>
+                <tr>
+                  <th>Concentrated</th>
+                  <th>Name</th>
+                  <th>Value ($)</th>
+                  <th>Recurring ($/day)</th>
+                  <th>Weight</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {holdings.map((h) => (
+                  <tr key={h.id} className={h.id === concentratedId ? 'row-concentrated' : ''}>
+                    <td>
+                      <input
+                        type="radio"
+                        name="concentrated"
+                        checked={h.id === concentratedId}
+                        onChange={() => setConcentratedId(h.id)}
+                        aria-label={`Mark ${h.name} as concentrated`}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="name-input"
+                        value={h.name}
+                        aria-label={`Holding name (${h.name})`}
+                        onChange={(e) => updateHolding(h.id, { name: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <NumberField
+                        value={h.value}
+                        min={0}
+                        ariaLabel={`Value in dollars for ${h.name}`}
+                        onCommit={(value) => updateHolding(h.id, { value })}
+                      />
+                    </td>
+                    <td>
+                      <NumberField
+                        value={h.daily}
+                        min={0}
+                        step={0.5}
+                        ariaLabel={`Recurring buy in dollars per day for ${h.name}`}
+                        onCommit={(daily) => updateHolding(h.id, { daily })}
+                      />
+                    </td>
+                    <td>{totalValue > 0 ? fmtPct(h.value / totalValue) : '—'}</td>
+                    <td>
+                      <button
+                        className="remove"
+                        onClick={() => removeHolding(h.id)}
+                        disabled={h.id === concentratedId || holdings.length <= 2}
+                        aria-label={`Remove ${h.name}`}
+                      >
+                        ×
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {concentrated && concentrated.daily > 0 && (
+            <p className="warning" role="note">
+              <strong>Warning:</strong> {concentrated.name.replace(' (sample)', '')} itself gets{' '}
+              {fmtMoneyExact(concentrated.daily)}/day of recurring buys. Buying the concentrated
+              holding works against dilution — it can slow, stop, or reverse progress toward the
+              target.
+            </p>
+          )}
           <button className="add" onClick={addHolding}>
             + Add holding
           </button>
@@ -247,13 +313,16 @@ export default function App() {
             />
           </label>
           <label className="slider-row">
-            <span>Trading days / year</span>
-            <input
-              type="number"
-              min={1}
-              max={365}
+            <span>
+              Trading days / year ({MIN_TRADING_DAYS_PER_YEAR}–{MAX_TRADING_DAYS_PER_YEAR}; 252 = US
+              stocks, 365 = daily/crypto)
+            </span>
+            <NumberField
               value={tradingDays}
-              onChange={(e) => setTradingDays(Math.max(1, Number(e.target.value) || 252))}
+              min={MIN_TRADING_DAYS_PER_YEAR}
+              max={MAX_TRADING_DAYS_PER_YEAR}
+              ariaLabel="Trading days per year"
+              onCommit={setTradingDaysRaw}
             />
           </label>
 
@@ -267,7 +336,7 @@ export default function App() {
                     ? 'not reached in 10 years'
                     : m.day === 0
                       ? 'already there'
-                      : `${fmtDate(tradingDayToDate(new Date(), m.day))} (${m.day.toLocaleString()} trading days)`}
+                      : `${fmtDate(tradingDayToDate(new Date(), m.day, tradingDays))} (${m.day.toLocaleString()} trading days)`}
                 </span>
               </li>
             ))}
@@ -278,32 +347,38 @@ export default function App() {
       <div className="grid">
         <section className="panel">
           <h2>What if you add more per day?</h2>
-          <table className="scenarios">
-            <thead>
-              <tr>
-                <th>Extra $/day (to other holdings)</th>
-                <th>Days to {targetPct}%</th>
-                <th>Target date</th>
-                <th>New money by then</th>
-              </tr>
-            </thead>
-            <tbody>
-              {scenarios.map((s) => (
-                <tr key={s.extra} className={s.extra === 0 ? 'row-current' : ''}>
-                  <td>{s.extra === 0 ? 'Current plan' : `+$${s.extra}/day`}</td>
-                  <td>{s.days === null ? 'not reached' : s.days.toLocaleString()}</td>
-                  <td>{s.days !== null ? fmtDate(tradingDayToDate(new Date(), s.days)) : '—'}</td>
-                  <td>{s.newMoney !== null ? fmtMoney(s.newMoney) : '—'}</td>
+          <div className="table-wrap">
+            <table className="scenarios">
+              <thead>
+                <tr>
+                  <th>Extra $/day (to other holdings)</th>
+                  <th>Days to {targetPct}%</th>
+                  <th>Target date</th>
+                  <th>New money by then</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {scenarios.map((s) => (
+                  <tr key={s.extra} className={s.extra === 0 ? 'row-current' : ''}>
+                    <td>{s.extra === 0 ? 'Current plan' : `+${fmtMoney(s.extra)}/day`}</td>
+                    <td>{s.days === null ? 'not reached' : s.days.toLocaleString()}</td>
+                    <td>
+                      {s.days !== null
+                        ? fmtDate(tradingDayToDate(new Date(), s.days, tradingDays))
+                        : '—'}
+                    </td>
+                    <td>{s.newMoney !== null ? fmtMoney(s.newMoney) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section className="panel">
           <h2>Hit the target by a deadline</h2>
           <label className="slider-row">
-            <span>Deadline: {deadlineMonths} months</span>
+            <span>Deadline: {fmtMonths(deadlineMonths)}</span>
             <input
               type="range"
               min={1}
@@ -316,8 +391,8 @@ export default function App() {
             {requiredExtra === null
               ? 'That deadline is not reachable.'
               : requiredExtra === 0
-                ? `Your current plan already reaches ${targetPct}% within ${deadlineMonths} months.`
-                : `Add ${fmtMoney(requiredExtra)}/day to the other holdings (on top of current recurrings) to reach ${targetPct}% within ${deadlineMonths} months.`}
+                ? `Your current plan already reaches ${targetPct}% within ${fmtMonths(deadlineMonths)}.`
+                : `Add ${fmtMoneyExact(requiredExtra)}/day to the other holdings (on top of current recurrings) to reach ${targetPct}% within ${fmtMonths(deadlineMonths)}.`}
           </p>
         </section>
       </div>

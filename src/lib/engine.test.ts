@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampTradingDaysPerYear,
   daysToTarget,
+  horizonDays,
   milestones,
   requiredDailyToHitByDate,
+  sanitizeHoldings,
   simulate,
   tradingDayToDate,
   type Assumptions,
@@ -195,5 +198,146 @@ describe('tradingDayToDate', () => {
   it('zero trading days returns the same date', () => {
     const result = tradingDayToDate(new Date(2026, 11, 22), 0);
     expect(result.getDate()).toBe(22);
+  });
+});
+
+describe('trading-days-per-year clamp + 10-year horizon (QE M2)', () => {
+  it('clamps absurd inputs to 200..365, non-finite to 252', () => {
+    expect(clampTradingDaysPerYear(100000)).toBe(365);
+    expect(clampTradingDaysPerYear(3)).toBe(200);
+    expect(clampTradingDaysPerYear(0)).toBe(200);
+    expect(clampTradingDaysPerYear(-50)).toBe(200);
+    expect(clampTradingDaysPerYear(Number.NaN)).toBe(252);
+    expect(clampTradingDaysPerYear(252)).toBe(252);
+    expect(clampTradingDaysPerYear(365)).toBe(365);
+  });
+
+  it('horizon is exactly 10 years on the chosen basis', () => {
+    expect(horizonDays(252)).toBe(2520);
+    expect(horizonDays(365)).toBe(3650);
+    expect(horizonDays(200)).toBe(2000);
+    expect(horizonDays(100000)).toBe(3650); // clamped first
+  });
+
+  it('default simulation gives up at 10 * tradingDaysPerYear, not fixed 2520', () => {
+    const unreachable: SimulationInput = {
+      ...reference,
+      holdings: [
+        { id: 'conc', name: 'Concentrated Co', value: 3000, daily: 100 },
+        { id: 'rest', name: 'Everything Else', value: 7000, daily: 0 },
+      ],
+    };
+    const at365 = simulate({
+      ...unreachable,
+      assumptions: { ...NO_GROWTH, tradingDaysPerYear: 365 },
+    });
+    expect(at365.daysToTarget).toBeNull();
+    expect(at365.series[at365.series.length - 1].day).toBe(3650);
+
+    const at200 = simulate({
+      ...unreachable,
+      assumptions: { ...NO_GROWTH, tradingDaysPerYear: 200 },
+    });
+    expect(at200.series[at200.series.length - 1].day).toBe(2000);
+  });
+
+  it('typing 100000 behaves exactly like 365 in the engine', () => {
+    const growth = { concentratedGrowthAnnual: 0.2, restGrowthAnnual: 0.05 };
+    const absurd = simulate({
+      ...reference,
+      assumptions: { ...growth, tradingDaysPerYear: 100000 },
+    });
+    const clamped = simulate({
+      ...reference,
+      assumptions: { ...growth, tradingDaysPerYear: 365 },
+    });
+    expect(absurd.daysToTarget).toBe(clamped.daysToTarget);
+    expect(absurd.series.length).toBe(clamped.series.length);
+  });
+});
+
+describe('negative values/recurrings are clamped consistently (QE M3)', () => {
+  it('sanitizeHoldings clamps value and daily to >= 0', () => {
+    expect(
+      sanitizeHoldings([
+        { id: 'a', name: 'A', value: -3000, daily: -5 },
+        { id: 'b', name: 'B', value: 7000, daily: 10 },
+        { id: 'c', name: 'C', value: Number.NaN, daily: Number.POSITIVE_INFINITY },
+      ]),
+    ).toEqual([
+      { id: 'a', name: 'A', value: 0, daily: 0 },
+      { id: 'b', name: 'B', value: 7000, daily: 10 },
+      { id: 'c', name: 'C', value: 0, daily: 0 },
+    ]);
+  });
+
+  it('a negative recurring is treated as $0/day, not as selling', () => {
+    const input: SimulationInput = {
+      ...reference,
+      maxDays: 500,
+      holdings: [
+        { id: 'conc', name: 'Concentrated Co', value: 3000, daily: 0 },
+        { id: 'rest', name: 'Everything Else', value: 7000, daily: -100 },
+      ],
+    };
+    const result = simulate(input);
+    expect(result.currentWeight).toBeCloseTo(0.3, 10);
+    expect(result.daysToTarget).toBeNull(); // weight never moves at zero growth
+    expect(result.series[500].totalValue).toBeCloseTo(10000, 6);
+  });
+
+  it('a negative holding value is treated as $0 in weight and totals', () => {
+    const result = simulate({
+      ...reference,
+      holdings: [
+        { id: 'conc', name: 'Concentrated Co', value: 3000, daily: 0 },
+        { id: 'rest', name: 'Everything Else', value: -7000, daily: 100 },
+      ],
+    });
+    expect(result.currentWeight).toBeCloseTo(1, 10); // 3000 / (3000 + 0)
+    expect(result.series[0].totalValue).toBeCloseTo(3000, 6);
+  });
+
+  it('a negative extraDaily is treated as 0, including new-money totals', () => {
+    const result = simulate({ ...reference, extraDaily: -50 });
+    expect(result.daysToTarget).toBe(200);
+    expect(result.newMoneyByTarget).toBe(20000);
+  });
+});
+
+describe('tradingDayToDate on non-252 bases (QE M2)', () => {
+  const calendarDaysBetween = (a: Date, b: Date) =>
+    Math.round((b.getTime() - a.getTime()) / 86_400_000);
+
+  it('one year of trading days lands ~one calendar year out on every basis', () => {
+    const from = new Date(2027, 0, 4); // Monday
+    for (const basis of [200, 252, 365]) {
+      const landed = tradingDayToDate(from, basis, basis);
+      const diff = calendarDaysBetween(from, landed);
+      expect(diff).toBeGreaterThanOrEqual(363);
+      expect(diff).toBeLessThanOrEqual(368); // 365.25 + possible weekend roll
+    }
+  });
+
+  it('at 365/year dates advance day-for-day, weekends included', () => {
+    // Friday 25 Dec 2026 + 1 daily-market day = Saturday 26 Dec.
+    const result = tradingDayToDate(new Date(2026, 11, 25), 1, 365);
+    expect(result.getDate()).toBe(26);
+    // +365 days = 25 Dec 2027 exactly.
+    const year = tradingDayToDate(new Date(2026, 11, 25), 365, 365);
+    expect([year.getFullYear(), year.getMonth(), year.getDate()]).toEqual([2027, 11, 25]);
+  });
+
+  it('absurd bases are clamped before converting', () => {
+    const from = new Date(2027, 0, 4);
+    expect(tradingDayToDate(from, 365, 100000).getTime()).toBe(
+      tradingDayToDate(from, 365, 365).getTime(),
+    );
+  });
+
+  it('252 basis still skips weekends for short hops', () => {
+    // Monday + 5 trading days = the following Monday.
+    const result = tradingDayToDate(new Date(2026, 11, 21), 5, 252);
+    expect([result.getMonth(), result.getDate()]).toEqual([11, 28]);
   });
 });

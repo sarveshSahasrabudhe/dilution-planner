@@ -1,4 +1,5 @@
 import type { SeriesPoint } from '../lib/engine';
+import { niceWeightTicks } from '../lib/format';
 
 interface Props {
   series: SeriesPoint[];
@@ -20,14 +21,16 @@ export default function WeightChart({ series, targetWeight }: Props) {
   const points = series.filter((_, i) => i % step === 0 || i === series.length - 1);
 
   const maxDay = series[series.length - 1].day;
-  const maxWeight = Math.max(series[0].weight, targetWeight) * 1.1;
+  // Round y-axis ticks (0/10/20/30%…) instead of arbitrary fractions.
+  const { ticks: yTicks, max: maxWeight } = niceWeightTicks(
+    Math.max(series[0].weight, targetWeight),
+  );
   const x = (day: number) => PAD.left + (day / maxDay) * (W - PAD.left - PAD.right);
   const y = (weight: number) => PAD.top + (1 - weight / maxWeight) * (H - PAD.top - PAD.bottom);
 
   const path = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.day).toFixed(1)},${y(p.weight).toFixed(1)}`).join(' ');
   const area = `${path} L${x(maxDay).toFixed(1)},${y(0).toFixed(1)} L${x(0).toFixed(1)},${y(0).toFixed(1)} Z`;
 
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * maxWeight);
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * maxDay));
 
   return (
@@ -36,7 +39,7 @@ export default function WeightChart({ series, targetWeight }: Props) {
         <g key={t}>
           <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} className="chart-grid" />
           <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end" className="chart-label">
-            {(t * 100).toFixed(0)}%
+            {Number((t * 100).toFixed(1))}%
           </text>
         </g>
       ))}

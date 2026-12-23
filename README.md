@@ -58,7 +58,16 @@ Time advances in trading days. Each day, in order:
 2. **Contributions** — each holding receives its daily recurring buy.
    Extra scenario money is spread across the non-concentrated holdings.
 
-The deadline solver binary-searches the extra $/day to the nearest cent.
+The deadline solver binary-searches the extra $/day to the nearest cent,
+and the UI displays per-day amounts to the cent so the quoted answer can
+be followed exactly. Holding values/recurrings are clamped to >= 0 in
+both UI and engine. Trading days per year are clamped to 200–365
+(252 = US stocks, 365 = daily/crypto markets); the simulation horizon is
+exactly 10 years on that basis (10 × trading days/year), and calendar
+dates use the same basis — one trading day spans 365.25 ÷ trading-days
+calendar days, rolled forward off weekends below 365/year (an
+approximation; no specific holiday calendar is modelled).
+
 The Monte Carlo module replaces constant growth with daily lognormal
 returns calibrated to assumed annual mean/volatility per side.
 
@@ -96,13 +105,16 @@ much that date can move — that gap is the honest answer.
 
 ## Testing evidence
 
-- **TypeScript: 18 Vitest tests, all passing.** Hand-computed reference
+- **TypeScript: 36 Vitest tests, all passing.** Hand-computed reference
   portfolio ($3,000 concentrated / $7,000 rest, $100/day, zero growth):
   20% at day 50, 15% at day 100, 10% at day 200, $20,000 new money.
   Plus: already-at-target, unreachable target (recurrings only buy the
   concentrated holding), deadline-solver accuracy (solved amount hits,
   one cent less misses), growth-differential direction, weekend-skipping
-  date conversion.
+  date conversion, and QE regression coverage: trading-days clamp
+  (100000 → 365) with the 10-year horizon scaling to the chosen basis,
+  negative value/recurring clamping, date conversion on 200/252/365
+  bases, and cent-exact per-day money formatting.
 - **Python: 9 unittest tests, all passing.** Includes the cross-engine
   check: Monte Carlo at zero volatility reproduces the TypeScript
   engine's exact 200-day answer on the shared reference case, plus seed

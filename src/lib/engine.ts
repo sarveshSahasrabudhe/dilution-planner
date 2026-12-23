@@ -16,6 +16,13 @@
  *        buys, or evenly if they have none).
  * - The concentrated holding is never sold. Its weight only falls because
  *   the rest of the portfolio grows around it — that is the whole point.
+ *
+ * Input hygiene (QE fixes): holding values/recurrings are clamped to >= 0
+ * here and in the UI, so totals, weights and the simulation always agree.
+ * Trading days per year are clamped to 200..365 (see
+ * clampTradingDaysPerYear); the default simulation horizon is exactly
+ * 10 years on that basis (10 * tradingDaysPerYear), and calendar dates
+ * are derived on the same basis (see tradingDayToDate).
  */
 
 export interface Holding {
@@ -44,7 +51,10 @@ export interface SimulationInput {
   assumptions: Assumptions;
   /** Extra $/day spread across non-concentrated holdings. Default 0. */
   extraDaily?: number;
-  /** Give up after this many trading days. Default 2520 (~10 years). */
+  /**
+   * Give up after this many trading days.
+   * Default: 10 years = 10 * tradingDaysPerYear (2520 at 252/year).
+   */
   maxDays?: number;
 }
 
@@ -75,42 +85,77 @@ export interface Milestone {
   day: number | null;
 }
 
-const DEFAULT_MAX_DAYS = 2520;
+export const DEFAULT_TRADING_DAYS_PER_YEAR = 252;
+/** Sane bounds: ~200 (sparse markets) to 365 (daily/crypto markets). */
+export const MIN_TRADING_DAYS_PER_YEAR = 200;
+export const MAX_TRADING_DAYS_PER_YEAR = 365;
+
+/**
+ * Clamp a trading-days-per-year input to a sane range. Non-finite input
+ * falls back to the 252 US-market convention. Applied in the engine and
+ * the UI alike, so growth compounding, years-to-target, deadline months,
+ * the 10-year horizon and calendar dates all use the same basis.
+ */
+export function clampTradingDaysPerYear(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_TRADING_DAYS_PER_YEAR;
+  return Math.min(
+    MAX_TRADING_DAYS_PER_YEAR,
+    Math.max(MIN_TRADING_DAYS_PER_YEAR, Math.round(n)),
+  );
+}
+
+/** Default simulation horizon: exactly 10 years on the chosen basis. */
+export function horizonDays(tradingDaysPerYear: number): number {
+  return 10 * clampTradingDaysPerYear(tradingDaysPerYear);
+}
+
+const nonNegative = (n: number): number => (Number.isFinite(n) ? Math.max(0, n) : 0);
+
+/** Clamp a holding's value/recurring to >= 0 (non-finite becomes 0). */
+export function sanitizeHolding(h: Holding): Holding {
+  return { ...h, value: nonNegative(h.value), daily: nonNegative(h.daily) };
+}
+
+export function sanitizeHoldings(holdings: Holding[]): Holding[] {
+  return holdings.map(sanitizeHolding);
+}
 
 function dailyFactor(annual: number, tradingDaysPerYear: number): number {
   return Math.pow(1 + annual, 1 / tradingDaysPerYear);
 }
 
-/** How an extra $/day is split across the non-concentrated holdings. */
+/** How an extra $/day is split across non-concentrated holdings (pre-sanitized). */
 function extraSplit(holdings: Holding[], concentratedId: string, extraDaily: number): Map<string, number> {
   const split = new Map<string, number>();
   const others = holdings.filter((h) => h.id !== concentratedId);
   if (extraDaily <= 0 || others.length === 0) return split;
-  const totalDaily = others.reduce((sum, h) => sum + Math.max(0, h.daily), 0);
+  const totalDaily = others.reduce((sum, h) => sum + h.daily, 0);
   for (const h of others) {
-    const share = totalDaily > 0 ? Math.max(0, h.daily) / totalDaily : 1 / others.length;
+    const share = totalDaily > 0 ? h.daily / totalDaily : 1 / others.length;
     split.set(h.id, extraDaily * share);
   }
   return split;
 }
 
 export function simulate(input: SimulationInput): SimulationResult {
-  const { holdings, concentratedId, targetWeight, assumptions } = input;
-  const extraDaily = input.extraDaily ?? 0;
-  const maxDays = input.maxDays ?? DEFAULT_MAX_DAYS;
+  const { concentratedId, targetWeight, assumptions } = input;
+  const holdings = sanitizeHoldings(input.holdings);
+  const tradingDaysPerYear = clampTradingDaysPerYear(assumptions.tradingDaysPerYear);
+  const extraDaily = nonNegative(input.extraDaily ?? 0);
+  const maxDays = Math.max(0, Math.floor(input.maxDays ?? horizonDays(tradingDaysPerYear)));
 
   const concentrated = holdings.find((h) => h.id === concentratedId);
   if (!concentrated) {
     throw new Error(`Concentrated holding "${concentratedId}" not found`);
   }
 
-  const concFactor = dailyFactor(assumptions.concentratedGrowthAnnual, assumptions.tradingDaysPerYear);
-  const restFactor = dailyFactor(assumptions.restGrowthAnnual, assumptions.tradingDaysPerYear);
+  const concFactor = dailyFactor(assumptions.concentratedGrowthAnnual, tradingDaysPerYear);
+  const restFactor = dailyFactor(assumptions.restGrowthAnnual, tradingDaysPerYear);
   const extras = extraSplit(holdings, concentratedId, extraDaily);
 
   // Mutable working copy of values, keyed by holding id.
-  const values = new Map(holdings.map((h) => [h.id, Math.max(0, h.value)]));
-  const dailyTotal = holdings.reduce((sum, h) => sum + Math.max(0, h.daily), 0) + extraDaily;
+  const values = new Map(holdings.map((h) => [h.id, h.value]));
+  const dailyTotal = holdings.reduce((sum, h) => sum + h.daily, 0) + extraDaily;
 
   const snapshot = (day: number): SeriesPoint => {
     let total = 0;
@@ -136,7 +181,7 @@ export function simulate(input: SimulationInput): SimulationResult {
     for (const h of holdings) {
       const factor = h.id === concentratedId ? concFactor : restFactor;
       const grown = (values.get(h.id) ?? 0) * factor;
-      values.set(h.id, grown + Math.max(0, h.daily) + (extras.get(h.id) ?? 0));
+      values.set(h.id, grown + h.daily + (extras.get(h.id) ?? 0));
     }
     const point = snapshot(day);
     series.push(point);
@@ -208,14 +253,31 @@ export function requiredDailyToHitByDate(input: SimulationInput, deadlineDays: n
   return Math.ceil(hi * 100) / 100;
 }
 
-/** Calendar date `tradingDays` trading days after `from` (skips weekends). */
-export function tradingDayToDate(from: Date, tradingDays: number): Date {
+/**
+ * Calendar date `tradingDays` trading days after `from`, on the same
+ * trading-days-per-year basis as the rest of the model: one trading day
+ * spans 365.25 / tradingDaysPerYear calendar days, so N years of trading
+ * days lands ~N calendar years out for any basis (252 -> 365.25 calendar
+ * days/year, 365 -> day-for-day, 200 -> stretched). Pure weekend-skipping
+ * would put 252 trading days only ~353 calendar days out, ignoring market
+ * holidays. For sub-365 bases the result is rolled forward off a weekend,
+ * since a trading day cannot land on one; at 365 (daily markets) it can.
+ * This is an approximation — it does not model a specific holiday calendar.
+ */
+export function tradingDayToDate(
+  from: Date,
+  tradingDays: number,
+  tradingDaysPerYear: number = DEFAULT_TRADING_DAYS_PER_YEAR,
+): Date {
+  const basis = clampTradingDaysPerYear(tradingDaysPerYear);
   const date = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-  let remaining = tradingDays;
-  while (remaining > 0) {
-    date.setDate(date.getDate() + 1);
-    const dow = date.getDay();
-    if (dow !== 0 && dow !== 6) remaining--;
+  const days = Math.max(0, tradingDays);
+  if (days === 0) return date;
+  date.setDate(date.getDate() + Math.round((days * 365.25) / basis));
+  if (basis < MAX_TRADING_DAYS_PER_YEAR) {
+    while (date.getDay() === 0 || date.getDay() === 6) {
+      date.setDate(date.getDate() + 1);
+    }
   }
   return date;
 }
