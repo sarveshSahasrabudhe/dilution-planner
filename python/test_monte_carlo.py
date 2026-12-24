@@ -97,5 +97,27 @@ class TestMonteCarlo(unittest.TestCase):
         self.assertIsNone(result.median_days)
 
 
+class TestInputValidation(unittest.TestCase):
+    """QE 2026-12-24: invalid inputs raise ValueError, not crashes/nonsense."""
+
+    def test_invalid_inputs_raise_value_error(self):
+        cases = [
+            dict(concentrated_value=0, rest_value=0),  # was ZeroDivisionError
+            dict(concentrated_value=-100, rest_value=1000),  # was "already there"
+            dict(concentrated_value=500, rest_value=1000,
+                 concentrated_mean_annual=-1.5),  # was math domain error
+            dict(concentrated_value=500, rest_value=1000,
+                 concentrated_vol_annual=-0.5),
+            dict(concentrated_value=500, rest_value=1000,
+                 trading_days_per_year=0),  # was ZeroDivisionError
+            dict(concentrated_value=500, rest_value=1000, target_weight=0),
+            dict(concentrated_value=500, rest_value=1000, paths=0),
+        ]
+        for kwargs in cases:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    run_monte_carlo(MonteCarloInput(**kwargs))
+
+
 if __name__ == "__main__":
     unittest.main()

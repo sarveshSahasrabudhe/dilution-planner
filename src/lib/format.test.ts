@@ -39,3 +39,17 @@ describe('niceWeightTicks', () => {
     expect(max).toBeGreaterThan(0.06);
   });
 });
+
+describe('niceWeightTicks — rising-weight series (QE 2026-12-24)', () => {
+  it('covers a weight that rises to 75% (chart axis must not clip it)', () => {
+    const { ticks, max } = niceWeightTicks(0.75);
+    expect(max).toBeGreaterThanOrEqual(0.75);
+    expect(ticks[ticks.length - 1]).toBeCloseTo(max, 10);
+  });
+
+  it('never puts a tick past 100%', () => {
+    const { ticks, max } = niceWeightTicks(1);
+    expect(max).toBeCloseTo(1, 10);
+    expect(Math.max(...ticks)).toBeLessThanOrEqual(1);
+  });
+});

@@ -341,3 +341,66 @@ describe('tradingDayToDate on non-252 bases (QE M2)', () => {
     expect([result.getMonth(), result.getDate()]).toEqual([11, 28]);
   });
 });
+
+describe('QE 2026-12-24 regressions', () => {
+  it('deadline solver quotes the minimal cent, never a cent over', () => {
+    // Zero growth: $1,000 concentrated / $7,000.30 rest, no recurrings.
+    // Hitting 10% by day 90 needs total >= $10,000, i.e. extra >=
+    // (10000 - 8000.30) / 90 = $22.2188…/day, so the minimal cent is
+    // $22.22. A bare ceil of the binary-search bound quoted $22.23,
+    // and one cent less than that still hit — breaking the UI promise.
+    const input: SimulationInput = {
+      holdings: [
+        { id: 'conc', name: 'Concentrated Co', value: 1000, daily: 0 },
+        { id: 'rest', name: 'Everything Else', value: 7000.3, daily: 0 },
+      ],
+      concentratedId: 'conc',
+      targetWeight: 0.1,
+      assumptions: NO_GROWTH,
+    };
+    expect(requiredDailyToHitByDate(input, 90)).toBe(22.22);
+    expect(daysToTarget({ ...input, extraDaily: 22.22 })).toBeLessThanOrEqual(90);
+    expect(daysToTarget({ ...input, extraDaily: 22.21 })).toBeGreaterThan(90);
+  });
+
+  it('absurd amounts are capped instead of overflowing to NaN weight', () => {
+    const result = simulate({
+      ...reference,
+      holdings: [
+        { id: 'conc', name: 'Concentrated Co', value: 1e308, daily: 1e308 },
+        { id: 'rest', name: 'Everything Else', value: 7000, daily: 100 },
+      ],
+    });
+    expect(Number.isFinite(result.currentWeight)).toBe(true);
+    expect(result.currentWeight).toBeCloseTo(1, 10);
+    for (const point of result.series) {
+      expect(Number.isFinite(point.weight)).toBe(true);
+      expect(Number.isFinite(point.totalValue)).toBe(true);
+    }
+  });
+
+  it('growth at or below -100%/yr (or NaN) cannot produce NaN weights', () => {
+    for (const annual of [-1.5, -1, Number.NaN]) {
+      const result = simulate({
+        ...reference,
+        assumptions: {
+          concentratedGrowthAnnual: annual,
+          restGrowthAnnual: annual,
+          tradingDaysPerYear: 252,
+        },
+      });
+      expect(result.series.every((p) => Number.isFinite(p.weight))).toBe(true);
+    }
+    // NaN growth is treated as 0%/yr: the zero-growth answer, 200 days.
+    expect(
+      daysToTarget({
+        ...reference,
+        assumptions: {
+          concentratedGrowthAnnual: Number.NaN,
+          restGrowthAnnual: Number.NaN,
+          tradingDaysPerYear: 252,
+        },
+      }),
+    ).toBe(200);
+  });
+});

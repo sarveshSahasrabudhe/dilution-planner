@@ -144,74 +144,129 @@ export default function App() {
       ? tradingDayToDate(new Date(), result.daysToTarget, tradingDays)
       : null;
 
+
+  const concentratedName =
+    concentrated?.name.replace(' (sample)', '').trim() || 'the concentrated holding';
+
   return (
     <div className="page">
-      <header>
+      <header className="masthead">
+        <div className="kicker-row" aria-hidden="true">
+          <span>Portfolio arithmetic</span>
+          <span>No selling required</span>
+        </div>
         <h1>Dilution Planner</h1>
-        <p className="subtitle">
-          Won't sell a concentrated position at a loss? See how daily recurring buys into everything
-          else dilute it down to a target weight — and exactly when.
+        <p className="standfirst">
+          You won&rsquo;t sell a concentrated position at a loss.{' '}
+          <em>How long until buying everything else makes it small?</em>
+        </p>
+        <p className="dek">
+          Most rebalancing advice starts with &ldquo;just sell.&rdquo; This planner starts from the
+          opposite constraint — the concentrated holding stays untouched — and works out how daily
+          recurring buys into the rest of the portfolio shrink its weight: the exact date it reaches
+          your target, the new money added by then, and the extra per day a deadline would take.
         </p>
         <p className="sample-note">
-          Demo with fictional sample data. Edit any number — nothing leaves your browser.
+          <span className="sample-tag">Sample data</span> Fictional portfolio, invented names and
+          amounts. Edit any number — everything recalculates in your browser, and nothing leaves it.
         </p>
       </header>
 
-      <section className="cards">
-        <div className="card">
-          <span className="card-label">Current weight</span>
+      <section className="answer" aria-label="Headline answer">
+        <div className="stat">
+          <span className="stat-label">Current weight</span>
           <strong>{fmtPct(result.currentWeight)}</strong>
-          <span className="card-sub">
-            {concentrated?.name.replace(' (sample)', '')} of {fmtMoney(totalValue)}
+          <span className="stat-sub">
+            {concentratedName} of {fmtMoney(totalValue)}
           </span>
         </div>
-        <div className="card">
-          <span className="card-label">Time to {targetPct}%</span>
+        <div className="stat stat-accent">
+          <span className="stat-label">Time to {targetPct}%</span>
           <strong>
             {result.daysToTarget === null
               ? 'Not reached'
               : result.daysToTarget === 0
                 ? 'Already there'
-                : `${result.daysToTarget.toLocaleString()} trading days`}
+                : (
+                  <>
+                    {result.daysToTarget.toLocaleString()}{' '}
+                    <span className="stat-unit">trading day{result.daysToTarget === 1 ? '' : 's'}</span>
+                  </>
+                )}
           </strong>
-          <span className="card-sub">
+          <span className="stat-sub">
             {result.daysToTarget === null
               ? 'within 10 years on this plan'
               : result.daysToTarget === 0
                 ? 'at or below target today'
-                : `≈ ${(result.daysToTarget / tradingDays).toFixed(1)} years`}
+                : `≈ ${(result.daysToTarget / tradingDays).toFixed(1)} years of buying the rest`}
           </span>
         </div>
-        <div className="card">
-          <span className="card-label">Target date</span>
+        <div className="stat">
+          <span className="stat-label">Target date</span>
           <strong>{targetDate ? fmtDate(targetDate) : '—'}</strong>
-          <span className="card-sub">at {fmtMoneyExact(totalDaily)}/day of recurrings</span>
+          <span className="stat-sub">at {fmtMoneyExact(totalDaily)}/day of recurrings</span>
         </div>
-        <div className="card">
-          <span className="card-label">New money added by then</span>
+        <div className="stat">
+          <span className="stat-label">New money by then</span>
           <strong>{result.newMoneyByTarget !== null ? fmtMoney(result.newMoneyByTarget) : '—'}</strong>
-          <span className="card-sub">across all holdings</span>
+          <span className="stat-sub">added across all holdings</span>
         </div>
       </section>
 
-      <section className="panel">
-        <h2>Weight over time</h2>
-        <WeightChart series={result.series} targetWeight={targetPct / 100} />
+      <section className="section">
+        <div className="section-head">
+          <span className="section-num" aria-hidden="true">01</span>
+          <div>
+            <h2>The weight, over time</h2>
+            <p className="section-note">
+              {concentratedName}&rsquo;s share of the portfolio under the current recurrings and
+              growth assumptions. The dashed rule is your {targetPct}% target — where the line
+              crosses it is the date above.
+            </p>
+          </div>
+        </div>
+        <figure className="chart-figure">
+          <WeightChart series={result.series} targetWeight={targetPct / 100} />
+          <figcaption>
+            Concentrated weight by trading day. Assumes constant growth; real returns will move
+            this line around.
+          </figcaption>
+        </figure>
       </section>
 
       <div className="grid">
-        <section className="panel">
-          <h2>Holdings</h2>
+        <section className="section">
+          <div className="section-head">
+            <span className="section-num" aria-hidden="true">02</span>
+            <div>
+              <h2>Holdings</h2>
+              <p className="section-note">
+                Mark the concentrated holding, then edit values and daily recurrings. Every figure
+                on this page follows.
+              </p>
+            </div>
+          </div>
           <div className="table-wrap">
             <table className="holdings">
+              <colgroup>
+                <col className="col-pick" />
+                <col className="col-name" />
+                <col className="col-value" />
+                <col className="col-daily" />
+                <col className="col-weight" />
+                <col className="col-remove" />
+              </colgroup>
               <thead>
                 <tr>
-                  <th>Concentrated</th>
-                  <th>Name</th>
-                  <th>Value ($)</th>
-                  <th>Recurring ($/day)</th>
-                  <th>Weight</th>
-                  <th />
+                  <th scope="col">Pick</th>
+                  <th scope="col">Holding</th>
+                  <th scope="col" className="num">Value $</th>
+                  <th scope="col" className="num">$/day</th>
+                  <th scope="col" className="num">Weight</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Remove</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -231,10 +286,11 @@ export default function App() {
                         className="name-input"
                         value={h.name}
                         aria-label={`Holding name (${h.name})`}
+                        title={h.name}
                         onChange={(e) => updateHolding(h.id, { name: e.target.value })}
                       />
                     </td>
-                    <td>
+                    <td className="num">
                       <NumberField
                         value={h.value}
                         min={0}
@@ -242,7 +298,7 @@ export default function App() {
                         onCommit={(value) => updateHolding(h.id, { value })}
                       />
                     </td>
-                    <td>
+                    <td className="num">
                       <NumberField
                         value={h.daily}
                         min={0}
@@ -251,7 +307,9 @@ export default function App() {
                         onCommit={(daily) => updateHolding(h.id, { daily })}
                       />
                     </td>
-                    <td>{totalValue > 0 ? fmtPct(h.value / totalValue) : '—'}</td>
+                    <td className="num weight-cell">
+                      {totalValue > 0 ? fmtPct(h.value / totalValue) : '—'}
+                    </td>
                     <td>
                       <button
                         className="remove"
@@ -269,74 +327,101 @@ export default function App() {
           </div>
           {concentrated && concentrated.daily > 0 && (
             <p className="warning" role="note">
-              <strong>Warning:</strong> {concentrated.name.replace(' (sample)', '')} itself gets{' '}
+              <strong>Warning</strong> {concentratedName} itself gets{' '}
               {fmtMoneyExact(concentrated.daily)}/day of recurring buys. Buying the concentrated
               holding works against dilution — it can slow, stop, or reverse progress toward the
               target.
             </p>
           )}
           <button className="add" onClick={addHolding}>
-            + Add holding
+            Add a holding
           </button>
         </section>
 
-        <section className="panel">
-          <h2>Assumptions</h2>
+        <section className="section">
+          <div className="section-head">
+            <span className="section-num" aria-hidden="true">03</span>
+            <div>
+              <h2>Assumptions</h2>
+              <p className="section-note">
+                Hypothetical and constant — the honest way to read them is as &ldquo;if growth
+                were this, the date would be that.&rdquo;
+              </p>
+            </div>
+          </div>
           <label className="slider-row">
-            <span>Target weight: {targetPct}%</span>
+            <span className="slider-head">
+              <span>Target weight</span>
+              <output>{targetPct}%</output>
+            </span>
             <input
               type="range"
               min={1}
               max={40}
               value={targetPct}
+              aria-label="Target weight percent"
               onChange={(e) => setTargetPct(Number(e.target.value))}
             />
           </label>
           <label className="slider-row">
-            <span>Concentrated growth: {concGrowthPct}%/yr</span>
+            <span className="slider-head">
+              <span>Concentrated growth</span>
+              <output>{concGrowthPct}%/yr</output>
+            </span>
             <input
               type="range"
               min={-10}
               max={30}
               value={concGrowthPct}
+              aria-label="Concentrated growth percent per year"
               onChange={(e) => setConcGrowthPct(Number(e.target.value))}
             />
           </label>
           <label className="slider-row">
-            <span>Rest-of-portfolio growth: {restGrowthPct}%/yr</span>
+            <span className="slider-head">
+              <span>Rest-of-portfolio growth</span>
+              <output>{restGrowthPct}%/yr</output>
+            </span>
             <input
               type="range"
               min={-10}
               max={30}
               value={restGrowthPct}
+              aria-label="Rest-of-portfolio growth percent per year"
               onChange={(e) => setRestGrowthPct(Number(e.target.value))}
             />
           </label>
-          <label className="slider-row">
-            <span>
-              Trading days / year ({MIN_TRADING_DAYS_PER_YEAR}–{MAX_TRADING_DAYS_PER_YEAR}; 252 = US
-              stocks, 365 = daily/crypto)
+          <label className="slider-row trading-days">
+            <span className="slider-head">
+              <span>Trading days / year</span>
+              <NumberField
+                value={tradingDays}
+                min={MIN_TRADING_DAYS_PER_YEAR}
+                max={MAX_TRADING_DAYS_PER_YEAR}
+                ariaLabel="Trading days per year"
+                onCommit={setTradingDaysRaw}
+              />
             </span>
-            <NumberField
-              value={tradingDays}
-              min={MIN_TRADING_DAYS_PER_YEAR}
-              max={MAX_TRADING_DAYS_PER_YEAR}
-              ariaLabel="Trading days per year"
-              onCommit={setTradingDaysRaw}
-            />
+            <span className="field-hint">
+              {MIN_TRADING_DAYS_PER_YEAR}–{MAX_TRADING_DAYS_PER_YEAR}; 252 = US stocks, 365 =
+              daily/crypto
+            </span>
           </label>
 
-          <h2 className="subhead">Milestones</h2>
+          <h3 className="subhead">Milestones</h3>
           <ul className="milestones">
             {milestoneRows.map((m) => (
-              <li key={m.weight}>
-                <span>{fmtPct(m.weight, 0)}</span>
-                <span>
+              <li key={m.weight} className={m.weight === targetPct / 100 ? 'is-target' : ''}>
+                <span className="milestone-weight">
+                  {fmtPct(m.weight, 0)}
+                  {m.weight === targetPct / 100 && <span className="target-tag">target</span>}
+                </span>
+                <span className="milestone-date">
                   {m.day === null
                     ? 'not reached in 10 years'
                     : m.day === 0
                       ? 'already there'
-                      : `${fmtDate(tradingDayToDate(new Date(), m.day, tradingDays))} (${m.day.toLocaleString()} trading days)`}
+                      : `${fmtDate(tradingDayToDate(new Date(), m.day, tradingDays))} · ${m.day.toLocaleString()} trading day${m.day === 1 ? '' : 's'}`}
                 </span>
               </li>
             ))}
@@ -345,29 +430,43 @@ export default function App() {
       </div>
 
       <div className="grid">
-        <section className="panel">
-          <h2>What if you add more per day?</h2>
+        <section className="section">
+          <div className="section-head">
+            <span className="section-num" aria-hidden="true">04</span>
+            <div>
+              <h2>What if you add more per day?</h2>
+              <p className="section-note">
+                Extra money goes to the other holdings only — never to {concentratedName}.
+              </p>
+            </div>
+          </div>
           <div className="table-wrap">
             <table className="scenarios">
+              <colgroup>
+                <col className="col-extra" />
+                <col className="col-days" />
+                <col className="col-date" />
+                <col className="col-money" />
+              </colgroup>
               <thead>
                 <tr>
-                  <th>Extra $/day (to other holdings)</th>
-                  <th>Days to {targetPct}%</th>
-                  <th>Target date</th>
-                  <th>New money by then</th>
+                  <th scope="col">Extra $/day</th>
+                  <th scope="col" className="num">Days to {targetPct}%</th>
+                  <th scope="col" className="num">Target date</th>
+                  <th scope="col" className="num">New money</th>
                 </tr>
               </thead>
               <tbody>
                 {scenarios.map((s) => (
                   <tr key={s.extra} className={s.extra === 0 ? 'row-current' : ''}>
                     <td>{s.extra === 0 ? 'Current plan' : `+${fmtMoney(s.extra)}/day`}</td>
-                    <td>{s.days === null ? 'not reached' : s.days.toLocaleString()}</td>
-                    <td>
+                    <td className="num">{s.days === null ? 'not reached' : s.days.toLocaleString()}</td>
+                    <td className="num">
                       {s.days !== null
                         ? fmtDate(tradingDayToDate(new Date(), s.days, tradingDays))
                         : '—'}
                     </td>
-                    <td>{s.newMoney !== null ? fmtMoney(s.newMoney) : '—'}</td>
+                    <td className="num">{s.newMoney !== null ? fmtMoney(s.newMoney) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -375,25 +474,49 @@ export default function App() {
           </div>
         </section>
 
-        <section className="panel">
-          <h2>Hit the target by a deadline</h2>
+        <section className="section">
+          <div className="section-head">
+            <span className="section-num" aria-hidden="true">05</span>
+            <div>
+              <h2>Hit the target by a deadline</h2>
+              <p className="section-note">
+                Solved to the cent: the amount below reaches {targetPct}% in time, and one cent
+                less per day does not.
+              </p>
+            </div>
+          </div>
           <label className="slider-row">
-            <span>Deadline: {fmtMonths(deadlineMonths)}</span>
+            <span className="slider-head">
+              <span>Deadline</span>
+              <output>{fmtMonths(deadlineMonths)}</output>
+            </span>
             <input
               type="range"
               min={1}
               max={60}
               value={deadlineMonths}
+              aria-label="Deadline in months"
               onChange={(e) => setDeadlineMonths(Number(e.target.value))}
             />
           </label>
-          <p className="deadline-answer">
-            {requiredExtra === null
-              ? 'That deadline is not reachable.'
-              : requiredExtra === 0
-                ? `Your current plan already reaches ${targetPct}% within ${fmtMonths(deadlineMonths)}.`
-                : `Add ${fmtMoneyExact(requiredExtra)}/day to the other holdings (on top of current recurrings) to reach ${targetPct}% within ${fmtMonths(deadlineMonths)}.`}
-          </p>
+          {requiredExtra !== null && requiredExtra > 0 ? (
+            <p className="deadline-answer">
+              <span className="deadline-figure">
+                {fmtMoneyExact(requiredExtra)}
+                <span className="deadline-unit">/day extra</span>
+              </span>
+              <span className="deadline-text">
+                on top of current recurrings, into the other holdings, to reach {targetPct}% within{' '}
+                {fmtMonths(deadlineMonths)}.
+              </span>
+            </p>
+          ) : (
+            <p className="deadline-answer deadline-text-only">
+              {requiredExtra === null
+                ? 'That deadline is not reachable.'
+                : `Your current plan already reaches ${targetPct}% within ${fmtMonths(deadlineMonths)}.`}
+            </p>
+          )}
         </section>
       </div>
 
@@ -403,6 +526,7 @@ export default function App() {
           constant; real returns vary, and dilution math does not make a concentrated position safe.
           Sample data is fictional.
         </p>
+        <p className="colophon">Dilution Planner · MIT licensed · Runs entirely in your browser</p>
       </footer>
     </div>
   );

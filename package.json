@@ -1,1 +1,26 @@
-{"dependencies":{"react":"^19.0.0","react-dom":"^19.0.0"},"description":"Simulate how daily recurring buys dilute a concentrated position over time — without selling.","devDependencies":{"@types/react":"^19.0.0","@types/react-dom":"^19.0.0","@vitejs/plugin-react":"^4.3.4","typescript":"^5.7.2","vite":"^6.0.5","vitest":"^3.0.0"},"name":"dilution-planner","private":true,"scripts":{"build":"tsc -b && vite build","dev":"vite","preview":"vite preview","test":"vitest run","test:watch":"vitest"},"type":"module","version":"0.1.0"}
+{
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "description": "You won't sell a concentrated position at a loss \u2014 Dilution Planner shows how long daily recurring buys into everything else take to dilute it to your target weight.",
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^3.0.0"
+  },
+  "name": "dilution-planner",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

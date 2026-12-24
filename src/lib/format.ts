@@ -38,8 +38,11 @@ export function niceWeightTicks(maxWeight: number): { ticks: number[]; max: numb
   const steps = [0.01, 0.02, 0.025, 0.05, 0.1, 0.2, 0.25, 0.5];
   const step = steps.find((s) => maxWeight / s <= 5) ?? 0.5;
   let intervals = Math.max(1, Math.ceil(maxWeight / step));
-  // Keep a little headroom when the max lands exactly on the top tick.
+  // Keep a little headroom when the max lands exactly on the top tick,
+  // but never past 100% — a weight cannot exceed it, and a 120% tick
+  // would be nonsense on the axis.
   if (intervals * step <= maxWeight + 1e-9) intervals++;
+  intervals = Math.min(intervals, Math.floor(1 / step + 1e-9));
   const ticks = Array.from({ length: intervals + 1 }, (_, i) =>
     Number((i * step).toFixed(10)),
   );

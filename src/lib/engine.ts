@@ -17,8 +17,10 @@
  * - The concentrated holding is never sold. Its weight only falls because
  *   the rest of the portfolio grows around it — that is the whole point.
  *
- * Input hygiene (QE fixes): holding values/recurrings are clamped to >= 0
- * here and in the UI, so totals, weights and the simulation always agree.
+ * Input hygiene (QE fixes): holding values/recurrings are clamped to
+ * 0..MAX_HOLDING_AMOUNT here and in the UI, so totals, weights and the
+ * simulation always agree and absurd inputs (1e308) cannot overflow to
+ * Infinity/NaN weights.
  * Trading days per year are clamped to 200..365 (see
  * clampTradingDaysPerYear); the default simulation horizon is exactly
  * 10 years on that basis (10 * tradingDaysPerYear), and calendar dates
@@ -109,9 +111,13 @@ export function horizonDays(tradingDaysPerYear: number): number {
   return 10 * clampTradingDaysPerYear(tradingDaysPerYear);
 }
 
-const nonNegative = (n: number): number => (Number.isFinite(n) ? Math.max(0, n) : 0);
+/** Cap for any single amount; far above real portfolios, far below overflow. */
+export const MAX_HOLDING_AMOUNT = 1e15;
 
-/** Clamp a holding's value/recurring to >= 0 (non-finite becomes 0). */
+const nonNegative = (n: number): number =>
+  Number.isFinite(n) ? Math.min(MAX_HOLDING_AMOUNT, Math.max(0, n)) : 0;
+
+/** Clamp a holding's value/recurring to 0..MAX_HOLDING_AMOUNT (non-finite -> 0). */
 export function sanitizeHolding(h: Holding): Holding {
   return { ...h, value: nonNegative(h.value), daily: nonNegative(h.daily) };
 }
@@ -121,7 +127,11 @@ export function sanitizeHoldings(holdings: Holding[]): Holding[] {
 }
 
 function dailyFactor(annual: number, tradingDaysPerYear: number): number {
-  return Math.pow(1 + annual, 1 / tradingDaysPerYear);
+  // Guard the pow domain: annual <= -1 would make (1+annual) <= 0 and a
+  // fractional power of a negative base is NaN. The UI slider stops at
+  // -10%/yr; this keeps the engine API total for any caller.
+  const safeAnnual = Number.isFinite(annual) ? Math.max(-1, annual) : 0;
+  return Math.pow(1 + safeAnnual, 1 / tradingDaysPerYear);
 }
 
 /** How an extra $/day is split across non-concentrated holdings (pre-sanitized). */
@@ -249,8 +259,13 @@ export function requiredDailyToHitByDate(input: SimulationInput, deadlineDays: n
     if (hits(mid)) hi = mid;
     else lo = mid;
   }
-  // Round up to the cent so the quoted amount actually hits the deadline.
-  return Math.ceil(hi * 100) / 100;
+  // Round up to the cent so the quoted amount actually hits the deadline,
+  // then walk back down while a cent less still hits: the binary search
+  // stops within half a cent of the true threshold, so a bare ceil can
+  // overquote by a cent and break the "one cent less misses" promise.
+  let cents = Math.ceil(hi * 100);
+  while (cents > 0 && hits((cents - 1) / 100)) cents--;
+  return cents / 100;
 }
 
 /**

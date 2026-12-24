@@ -22,6 +22,7 @@ import argparse
 import math
 import random
 import statistics
+import sys
 from dataclasses import dataclass
 
 
@@ -93,7 +94,50 @@ def percentile(sorted_values: list[float], pct: float) -> float:
     return sorted_values[low] * (1 - frac) + sorted_values[high] * frac
 
 
+def _validate(inp: MonteCarloInput) -> None:
+    """Reject inputs that would crash or silently produce nonsense.
+
+    Without this, a zero total raised ZeroDivisionError, a mean <= -100%
+    raised a bare math-domain error, and negative values reported
+    "already at target" for a portfolio that does not exist.
+    """
+    amounts = {
+        "concentrated_value": inp.concentrated_value,
+        "rest_value": inp.rest_value,
+        "concentrated_daily": inp.concentrated_daily,
+        "rest_daily": inp.rest_daily,
+    }
+    for name, value in amounts.items():
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"{name} must be a finite number >= 0, got {value}")
+    if inp.concentrated_value + inp.rest_value <= 0:
+        raise ValueError("concentrated_value + rest_value must be > 0")
+    if not 0 < inp.target_weight <= 1:
+        raise ValueError(f"target_weight must be in (0, 1], got {inp.target_weight}")
+    for name, mean in (
+        ("concentrated_mean_annual", inp.concentrated_mean_annual),
+        ("rest_mean_annual", inp.rest_mean_annual),
+    ):
+        if not math.isfinite(mean) or mean <= -1:
+            raise ValueError(f"{name} must be finite and > -1, got {mean}")
+    for name, vol in (
+        ("concentrated_vol_annual", inp.concentrated_vol_annual),
+        ("rest_vol_annual", inp.rest_vol_annual),
+    ):
+        if not math.isfinite(vol) or vol < 0:
+            raise ValueError(f"{name} must be a finite number >= 0, got {vol}")
+    if inp.trading_days_per_year < 1:
+        raise ValueError(
+            f"trading_days_per_year must be >= 1, got {inp.trading_days_per_year}"
+        )
+    if inp.max_days < 0:
+        raise ValueError(f"max_days must be >= 0, got {inp.max_days}")
+    if inp.paths < 1:
+        raise ValueError(f"paths must be >= 1, got {inp.paths}")
+
+
 def run_monte_carlo(inp: MonteCarloInput) -> MonteCarloResult:
+    _validate(inp)
     rng = random.Random(inp.seed)
     outcomes = [_simulate_path(inp, rng) for _ in range(inp.paths)]
     successes = sorted(d for d in outcomes if d is not None)
@@ -142,7 +186,11 @@ def main() -> None:
         paths=args.paths,
         seed=args.seed,
     )
-    result = run_monte_carlo(inp)
+    try:
+        result = run_monte_carlo(inp)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
     print("Dilution Planner — Monte Carlo (fictional sample inputs by default)")
     print(f"  paths simulated : {result.paths}")
     print(f"  reached target  : {result.success_rate:.1%} within {inp.max_days} trading days")
